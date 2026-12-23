@@ -5,13 +5,12 @@ import os
 from datetime import date as d
 import sys
 import argparse
-from validator_collection import checkers
 
 load_dotenv()
 API_KEY = os.getenv("NASA_API_KEY", "DEMO_KEY")
 
 
-class DateError(ValueError):
+class InvalidDateError(ValueError):
     pass
 
 
@@ -28,15 +27,15 @@ class APOD:
 
     @classmethod
     def get_data(cls, api_key="DEMO_KEY", date=None):
-        if not date:
+        if date is None:
             date = d.today()
         else:
             date = d.fromisoformat(date)
             if date < d.fromisoformat("1995-06-16") or date > d.today():
-                raise DateError(
+                raise InvalidDateError(
                     "Date must be between 1995-06-16 and today. Date can't be tomorrow."
                 )
-        legacy_date = f"{date.year[2:]}{date.month:02}{date.day:02}"
+        legacy_date = f"{str(date.year)[2:]}{date.month:02}{date.day:02}"
         response = requests.get(
             f"https://science.nasa.gov/wp-json/wp/v2/apod-basic/{legacy_date}?api_key={api_key}",
             timeout=10,
@@ -81,51 +80,27 @@ class APOD:
             new_y="NEXT",
         )
         pdf.ln(8)
-        # description
+        # explanation
         pdf.set_font("DejaVuSans", size=22)
-        pdf.multi_cell(w=0, h=10, text=self.description)
+        pdf.multi_cell(w=0, h=10, text=self.explanation)
         pdf.output("report.pdf")
 
 
 def main():
     # parse command-line arguments to extract date
     args = parse_arguments()
-    # check and validate user date
-    date = check_date(args.date)
 
-    print("Fetching data, please wait...")
+    print("Fetching data...")
 
     # get data from NASA API for the specific date
-    apod_data = get_apod_data(api_key=API_KEY, date=date)
-    # check data received
-    apod_data = check_apod_data(apod_data)
+    apod_data = get_apod_data(api_key=API_KEY, date=args.date)
     # create instance of class APOD from data received
     apod = create_apod_object(apod_data)
     # create PDF report from class APOD object
     create_apod_report(apod)
 
     print(apod)
-    print("✅ Program finished running successfully, check PDF report")
-
-
-def check_date(date):
-    if not date:
-        return None
-    if checkers.is_date(date):
-        return date
-    else:
-        sys.exit(
-            "Please input a valid date, using a YYYY-MM-DD format (Example: 2024-07-29)"
-        )
-
-
-def check_apod_data(data):
-    if checkers.is_json(data):
-        return data
-    else:
-        sys.exit(
-            "Couldn't process data, try again or choose a different date if persisting"
-        )
+    print("The PDF report was successfully created.")
 
 
 def create_apod_object(data):
@@ -133,13 +108,13 @@ def create_apod_object(data):
         return APOD.create_object(data)
     except TypeError:
         sys.exit(
-            "Data couldn't be processed, please try again or choose a different date if persisting"
+            "Unable to process the data, try again or choose a different date if the issue persists."
         )
 
 
 def parse_arguments():
     parser = argparse.ArgumentParser(
-        description="Creates an astronomical picture of the day report based on date given, today by default"
+        description="Creates an Astronomical picture of the day report based on date given, today by default."
     )
     parser.add_argument(
         "-d",
@@ -153,20 +128,20 @@ def get_apod_data(api_key="DEMO_KEY", date=None):
     try:
         return APOD.get_data(api_key=api_key, date=date)
     except requests.exceptions.JSONDecodeError:
-        sys.exit("Couldn't decode data, try again later if persisting")
+        sys.exit("Unable to decode the data, try again later if the issue persists.")
     except requests.exceptions.RequestException:
-        sys.exit("API network problem, try again later if persisting")
-    except DateError as e:
+        sys.exit("API network problem, try again later if the issue persists.")
+    except InvalidDateError as e:
         sys.exit(e)
     except ValueError:
-        sys.exit("Invalid date, use a YYYY-MM-DD format (Example: 2024-07-29)")
+        sys.exit("Invalid date, use a YYYY-MM-DD format (Example: 2024-07-29).")
 
 
 def create_apod_report(apod):
     try:
         apod.create_report()
     except FileNotFoundError:
-        sys.exit("A picture for this day was not found, please choose a different date")
+        sys.exit("A picture for this day was not found, choose a different date.")
 
 
 if __name__ == "__main__":
