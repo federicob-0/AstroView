@@ -30,15 +30,16 @@ class APOD:
         if date is None:
             date = d.today()
         else:
+            # Raises ValueError if date is a word or not ISO 8601 format
             date = d.fromisoformat(date)
             if date < d.fromisoformat("1995-06-16") or date > d.today():
                 raise InvalidDateError(
                     "Date must be between 1995-06-16 and today. Date can't be tomorrow."
                 )
-        legacy_date = f"{str(date.year)[2:]}{date.month:02}{date.day:02}"
+        request_date = f"{str(date.year)[2:]}{date.month:02}{date.day:02}"
         response = requests.get(
-            f"https://science.nasa.gov/wp-json/wp/v2/apod-basic/{legacy_date}?api_key={api_key}",
-            timeout=10,
+            f"https://science.nasa.gov/wp-json/wp/v2/apod-basic/{request_date}?api_key={api_key}",
+            timeout=15,
         )
         response.raise_for_status()
         return response.json()
@@ -64,7 +65,8 @@ class APOD:
         pdf.set_page_background(None)
         pdf.add_page(format="a3")
         # date
-        pdf.add_font(fname="DejaVuSans.ttf")
+        for style in ["", "b", "i", "bi"]:
+            pdf.add_font(style=style, fname="DejaVuSans.ttf")
         pdf.set_font("DejaVuSans", size=24)
         pdf.cell(text=self.date, center=True, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
@@ -82,7 +84,7 @@ class APOD:
         pdf.ln(8)
         # explanation
         pdf.set_font("DejaVuSans", size=22)
-        pdf.multi_cell(w=0, h=10, text=self.explanation)
+        pdf.write_html(self.explanation.removeprefix("<strong>Explanation:</strong>"))
         pdf.output("report.pdf")
 
 
@@ -100,7 +102,7 @@ def main():
     create_apod_report(apod)
 
     print(apod)
-    print("The PDF report was successfully created.")
+    print("✅ The PDF report was successfully created.")
 
 
 def create_apod_object(data):
@@ -129,8 +131,12 @@ def get_apod_data(api_key="DEMO_KEY", date=None):
         return APOD.get_data(api_key=api_key, date=date)
     except requests.exceptions.JSONDecodeError:
         sys.exit("Unable to decode the data, try again later if the issue persists.")
+    except requests.exceptions.Timeout:
+        sys.exit("The request timed out, try again later if the issue persists.")
+    except requests.exceptions.HTTPError as e:
+        sys.exit(f"The server returned an error, try again later if it persists. ({e.response.status_code})")
     except requests.exceptions.RequestException:
-        sys.exit("API network problem, try again later if the issue persists.")
+        sys.exit("An error occured while handling the request, try again later if the issue persists.")
     except InvalidDateError as e:
         sys.exit(e)
     except ValueError:
